@@ -22,6 +22,9 @@ OLD_GUI_RECEIPT="com.github.manageusers.gui"
 # The window and helper are built for this macOS and later. The tool runs on
 # older systems, so the package installs there, but the helper is not loaded.
 MINIMUM_MACOS=14
+APP_EXECUTABLE="${APP_PATH}/Contents/MacOS/manageduserscleanup"
+LEGACY_TOOL="${TARGET}/usr/local/manageusers/manageusers"
+PATH_TOOL="${TARGET}/usr/local/bin/manageusers"
 
 log "=== manageusers postinstall started ==="
 
@@ -48,13 +51,78 @@ if (( ${CURRENT%%.*} < MINIMUM_MACOS )); then
     exit 0
 fi
 
-# Reload so an upgrade picks up the new helper binary. Bootstrapping registers
-# the Mach service only; the helper process does not start until a client connects.
+# Keep the older-target CLI in the payload for unsupported systems. Here the
+# compatibility path points directly into the installed app instead.
+if [[ ! -x "${APP_EXECUTABLE}" ]]; then
+    log "ERROR: app executable not found: ${APP_EXECUTABLE}"
+    exit 1
+fi
+link_cli() {
+    local destination="$1" stage
+    stage=$(/usr/bin/mktemp -d "${destination%/*}/.managedusers.XXXXXX") || return 1
+    if ! /bin/ln -s "${APP_EXECUTABLE}" "${stage}/manageusers" ||
+       ! /bin/mv -fh "${stage}/manageusers" "${destination}"; then
+        /bin/rm -f "${stage}/manageusers"
+        /bin/rmdir "${stage}"
+        return 1
+    fi
+    /bin/rmdir "${stage}"
+}
+if ! link_cli "${LEGACY_TOOL}" || ! link_cli "${PATH_TOOL}"; then
+    log "ERROR: could not update the compatibility links"
+    exit 1
+fi
+
+# Verify both the program and arguments. An old helper can still be loaded
+# under the same label, even if registration reports success.
+helper_ready() {
+    local mode="$1" job
+    job=$(/bin/launchctl print "system/${LABEL}" 2>/dev/null) || return 1
+    if [[ "${mode}" == bundled ]]; then
+        [[ "${job}" == *"program identifier = Contents/MacOS/manageduserscleanup (mode:"* &&
+           "${job}" == *"parent bundle identifier = com.github.manageusers.gui"$'\n'* ]] || return 1
+    else
+        [[ "${job}" == *"program = ${APP_EXECUTABLE}"$'\n'* ]] || return 1
+    fi
+    [[ "${job}" == *$'\targuments = {\n\t\t'"$2"$'\n\t\t--helper\n\t}'* ]]
+}
+
+# Keep the compatibility plist staged while attempting bundled registration.
+daemon_stage=$(/usr/bin/mktemp -d "${DAEMON_PLIST%/*}/.managedusers.XXXXXX") || exit 1
+/bin/mv "${DAEMON_PLIST}" "${daemon_stage}/helper.plist" || {
+    /bin/rmdir "${daemon_stage}"
+    exit 1
+}
 /bin/launchctl bootout "system/${LABEL}" 2>/dev/null
-if output=$(/bin/launchctl bootstrap system "${DAEMON_PLIST}" 2>&1); then
-    log "Helper registered: ${LABEL}"
+output=$("${APP_EXECUTABLE}" --register-daemons 2>&1)
+log "${output}"
+
+if [[ "${output}" == *"requires approval in Login Items"* ]]; then
+    /bin/rm -f "${daemon_stage}/helper.plist"
+    /bin/rmdir "${daemon_stage}"
+    log "ERROR: The bundled helper requires Login Items approval"
+    exit 1
+fi
+if helper_ready bundled manageduserscleanup; then
+    /bin/rm -f "${daemon_stage}/helper.plist"
+    /bin/rmdir "${daemon_stage}"
+    log "Registered the bundled helper: ${LABEL}"
 else
-    log "WARNING: launchctl bootstrap failed for ${LABEL}: ${output}"
+    log "Bundled helper unavailable; trying its system LaunchDaemon definition"
+    "${APP_EXECUTABLE}" --unregister-daemons
+    /bin/launchctl bootout "system/${LABEL}" 2>/dev/null
+    /bin/mv "${daemon_stage}/helper.plist" "${DAEMON_PLIST}" || exit 1
+    /bin/rmdir "${daemon_stage}"
+    for attempt in {1..10}; do
+        output=$(/bin/launchctl bootstrap system "${DAEMON_PLIST}" 2>&1)
+        if helper_ready system "${APP_EXECUTABLE}"; then
+            log "Registered the compatibility LaunchDaemon: ${LABEL}"
+            break
+        fi
+        log "${LABEL}: registration attempt ${attempt} did not load the app executable: ${output}"
+        if (( attempt == 10 )); then exit 1; fi
+        /bin/sleep 1
+    done
 fi
 
 log "=== manageusers postinstall completed ==="

@@ -2,8 +2,8 @@
 # Builds the manageusers installer package: the tool and its window, in one pkg.
 #
 # Layout: the tool has its own folder, as outset has /usr/local/outset.
-#   /usr/local/manageusers/manageusers                 the universal binary
-#   /usr/local/bin/manageusers                         a symlink to it, for the PATH
+#   /usr/local/manageusers/manageusers                 legacy CLI on macOS 12–13
+#   /usr/local/bin/manageusers                         compatibility link for the CLI
 #   /Applications/Utilities/Managed Users Cleanup.app  the Prefs / Run / Logs window,
 #                                                      with its privileged helper inside
 #   /Library/LaunchDaemons/com.github.manageusers.helper.plist
@@ -29,8 +29,8 @@ REPO="$(pwd)"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 
-swift build -c release --product manageusers --arch arm64 --arch x86_64
-BIN="$(swift build -c release --product manageusers --arch arm64 --arch x86_64 --show-bin-path)/manageusers"
+swift build -c release --product manageusers --arch arm64
+BIN="$(swift build -c release --product manageusers --arch arm64 --show-bin-path)/manageusers"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -40,7 +40,7 @@ cp "$BIN" "$ROOT/usr/local/manageusers/manageusers"
 chmod 755 "$ROOT/usr/local/manageusers" "$ROOT/usr/local/manageusers/manageusers"
 ln -s /usr/local/manageusers/manageusers "$ROOT/usr/local/bin/manageusers"
 
-# The window: the app bundle carries the GUI and the helper, both stamped with
+# The app bundle runs the GUI and the helper from one executable, stamped with
 # the package version (YYYY.MM.DD.HHMM, split into 2026.10.06 and 1342).
 make -C "$REPO/ManagedUsersCleanup" app VERSION="$VERSION"
 ditto "$REPO/ManagedUsersCleanup/build/pkg-root/$APP_REL" "$ROOT/$APP_REL"
@@ -52,8 +52,7 @@ ditto "$REPO/ManagedUsersCleanup/build/pkg-root/$APP_REL" "$ROOT/$APP_REL"
 DAEMON="$ROOT/Library/LaunchDaemons/$HELPER_LABEL.plist"
 cp "$ROOT/$APP_REL/Contents/Library/LaunchDaemons/$HELPER_LABEL.plist" "$DAEMON"
 /usr/libexec/PlistBuddy -c "Delete :BundleProgram" "$DAEMON"
-/usr/libexec/PlistBuddy -c "Add :ProgramArguments array" "$DAEMON"
-/usr/libexec/PlistBuddy -c "Add :ProgramArguments:0 string /$APP_REL/Contents/MacOS/ManagedUsersCleanupHelper" "$DAEMON"
+/usr/libexec/PlistBuddy -c "Set :ProgramArguments:0 /$APP_REL/Contents/MacOS/manageduserscleanup" "$DAEMON"
 chmod 644 "$DAEMON"
 if /usr/libexec/PlistBuddy -c "Print :RunAtLoad" "$DAEMON" >/dev/null 2>&1 \
     || /usr/libexec/PlistBuddy -c "Print :KeepAlive" "$DAEMON" >/dev/null 2>&1; then

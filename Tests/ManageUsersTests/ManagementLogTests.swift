@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-@testable import manageusers
+@testable import ManageUsersCore
 
 @Suite("ManagementLog")
 struct ManagementLogTests {

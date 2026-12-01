@@ -41,8 +41,8 @@ jobs:
           echo "$files"
           echo "$files" | grep -qx './usr/local/manageusers/manageusers'
           echo "$files" | grep -qx './usr/local/bin/manageusers'
-          echo "$files" | grep -qx './Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/ManagedUsersCleanup'
-          echo "$files" | grep -qx './Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/ManagedUsersCleanupHelper'
+          app_executables=$(echo "$files" | grep '/Managed Users Cleanup.app/Contents/MacOS/')
+          test "$app_executables" = './Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/manageduserscleanup'
           echo "$files" | grep -qx './Library/LaunchDaemons/com.github.manageusers.helper.plist'
           ! echo "$files" | grep -q 'Library/Management'
 

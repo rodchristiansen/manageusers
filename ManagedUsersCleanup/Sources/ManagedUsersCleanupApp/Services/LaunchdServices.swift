@@ -193,7 +193,7 @@ public enum LaunchdServices {
         guard let label = plist["Label"] as? String, !label.isEmpty else { return nil }
 
         let programArguments = (plist["ProgramArguments"] as? [String]) ?? []
-        let program = (plist["Program"] as? String) ?? programArguments.first
+        let program = (plist["Program"] as? String) ?? (plist["BundleProgram"] as? String) ?? programArguments.first
 
         var startInterval: String?
         if let seconds = (plist["StartInterval"] as? NSNumber)?.intValue, seconds > 0 {

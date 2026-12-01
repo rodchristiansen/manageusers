@@ -102,7 +102,8 @@ final class ManagementLog: @unchecked Sendable {
     func warning(_ message: String) { write(.warning, message) }
     func error(_ message: String) { write(.error, message) }
 
-    func write(_ level: LogLevel, _ message: String) {
+    @discardableResult
+    func write(_ level: LogLevel, _ message: String) -> String {
         let now = Date()
         let line = ManagementLog.formatLine(level: level, message: message, date: now)
 
@@ -117,6 +118,7 @@ final class ManagementLog: @unchecked Sendable {
         if echoToConsole {
             print(line)
         }
+        return line
     }
 
     // MARK: - Private

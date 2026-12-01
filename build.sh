@@ -30,13 +30,10 @@ mkdir -p "$RELEASE_DIR"
 
 # Build the Swift package in release mode
 echo "Compiling Swift package..."
-swift build -c "$BUILD_CONFIG" --arch arm64 --arch x86_64
+swift build -c "$BUILD_CONFIG" --arch arm64
 
 # Check if binary was built
-BINARY_PATH="$BUILD_DIR/apple/Products/Release/manageusers"
-if [[ ! -f "$BINARY_PATH" ]]; then
-    BINARY_PATH="$BUILD_DIR/release/manageusers"
-fi
+BINARY_PATH="$(swift build -c "$BUILD_CONFIG" --arch arm64 --show-bin-path)/$PRODUCT_NAME"
 
 if [[ ! -f "$BINARY_PATH" ]]; then
     echo "Error: Binary not found after build"

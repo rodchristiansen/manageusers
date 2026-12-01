@@ -2,21 +2,19 @@
 //  HelperCommandRunner.swift
 //  ManagedUsersCleanupHelper
 //
-//  Implements the XPC protocol: runs manageusers in a fixed mode with output
+//  Implements the XPC protocol: runs cleanup in a fixed mode with output
 //  streaming, and writes its system-level preferences.
 //
 
 import Foundation
+import ManageUsersCore
 import Security
 import ManagedUsersCleanupXPC
 
 final class HelperCommandRunner: NSObject, HelperXPCProtocol, @unchecked Sendable {
-    // Safety invariant: `process` is only mutated on the XPC dispatch queue
-    // which serializes all incoming calls. The connection holds a strong
-    // reference to this object; invalidationHandler calls cancelRunningProcess
-    // on the same queue.
     private let connection: NSXPCConnection
-    private var process: Process?
+    private let runLock = NSLock()
+    private var runningTask: Task<Void, Never>?
 
     private static var domain: CFString { CleanupConstants.preferenceDomain as CFString }
 
@@ -54,8 +52,6 @@ final class HelperCommandRunner: NSObject, HelperXPCProtocol, @unchecked Sendabl
     // MARK: - Runs
 
     func run(mode: String, accounts: [String], authorization: Data) {
-        let clientProxy = connection.remoteObjectProxy as? HelperXPCClientProtocol
-
         guard let runMode = RunMode(rawValue: mode),
               let arguments = RunMode.arguments(for: runMode, confirmed: accounts) else {
             clientProxy?.didEncounterError(mode == RunMode.live.rawValue
@@ -71,76 +67,39 @@ final class HelperCommandRunner: NSObject, HelperXPCProtocol, @unchecked Sendabl
             clientProxy?.runDidComplete(success: false, exitCode: -1)
             return
         }
-        guard process == nil else {
-            clientProxy?.didEncounterError("A run is already in progress.")
-            return
-        }
-        let executable = CleanupConstants.toolExecutablePath
-        if let problem = PathTrust.untrustedPathProblem(executable) {
-            clientProxy?.didEncounterError("Refusing to run manageusers: \(problem)")
-            clientProxy?.runDidComplete(success: false, exitCode: -1)
-            return
-        }
-
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: executable)
-        task.arguments = arguments
-        task.standardInput = FileHandle.nullDevice
-        // A fixed, minimal environment: nothing from the helper's own environment
-        // reaches the tool. NSUnbufferedIO makes lines stream instead of arriving
-        // when the run ends.
-        task.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "NSUnbufferedIO": "YES"]
-
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = pipe
-
-        process = task
-
-        // Stream output line by line on a background queue
-        let handle = pipe.fileHandleForReading
-        handle.readabilityHandler = { fileHandle in
-            let data = fileHandle.availableData
-            guard !data.isEmpty else {
-                fileHandle.readabilityHandler = nil
+        runLock.withLock {
+            guard runningTask == nil else {
+                clientProxy?.didEncounterError("A run is already in progress.")
                 return
             }
-            if let text = String(data: data, encoding: .utf8) {
-                for line in text.components(separatedBy: .newlines) where !line.isEmpty {
-                    clientProxy?.didReceiveOutput(line)
+            runningTask = Task { [self] in
+                defer { runLock.withLock { runningTask = nil } }
+                do {
+                    try await ManageUsersCLI.runCleanup(arguments: Array(arguments.dropFirst())) { line in
+                        self.clientProxy?.didReceiveOutput(line)
+                    }
+                    try Task.checkCancellation()
+                    self.clientProxy?.runDidComplete(success: true, exitCode: 0)
+                } catch is CancellationError {
+                    self.clientProxy?.runDidComplete(success: false, exitCode: 130)
+                } catch {
+                    self.clientProxy?.didEncounterError(error.localizedDescription)
+                    self.clientProxy?.runDidComplete(success: false, exitCode: 1)
                 }
             }
         }
+    }
 
-        task.terminationHandler = { [weak self] proc in
-            handle.readabilityHandler = nil
-            let remaining = handle.readDataToEndOfFile()
-            if !remaining.isEmpty, let text = String(data: remaining, encoding: .utf8) {
-                for line in text.components(separatedBy: .newlines) where !line.isEmpty {
-                    clientProxy?.didReceiveOutput(line)
-                }
-            }
-            let exitCode = proc.terminationStatus
-            clientProxy?.runDidComplete(success: exitCode == 0, exitCode: exitCode)
-            self?.process = nil
-        }
-
-        do {
-            try task.run()
-        } catch {
-            clientProxy?.didEncounterError("Failed to launch manageusers: \(error.localizedDescription)")
-            clientProxy?.runDidComplete(success: false, exitCode: -1)
-            process = nil
-        }
+    private var clientProxy: HelperXPCClientProtocol? {
+        connection.remoteObjectProxy as? HelperXPCClientProtocol
     }
 
     func stop() {
-        cancelRunningProcess()
+        cancelRunningTask()
     }
 
-    func cancelRunningProcess() {
-        process?.terminate()
-        process = nil
+    func cancelRunningTask() {
+        runLock.withLock { runningTask?.cancel() }
     }
 
     // MARK: - Preferences

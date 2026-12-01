@@ -3,8 +3,8 @@
 //  Managed Users Cleanup
 //
 //  The protocol, constants and run modes shared by the GUI and the privileged
-//  helper. The helper runs the installed manageusers binary with the fixed
-//  arguments a run mode names; it never takes a command line from the caller.
+//  helper. The helper uses fixed arguments for each run mode and never takes
+//  a command line from the caller.
 //
 
 import Foundation
@@ -17,10 +17,6 @@ public enum CleanupConstants {
     public static let preferenceDomain = "com.github.manageusers"
     /// The signing identifier of the GUI. The helper accepts no other client.
     public static let appIdentifier = "com.github.manageusers.gui"
-    /// The manageusers command-line tool, in its own folder as its package
-    /// installs it. The helper runs this path, never the /usr/local/bin
-    /// symlink, so the root-owned check covers /usr/local/manageusers.
-    public static let toolExecutablePath = "/usr/local/manageusers/manageusers"
     /// Where manageusers writes its day directories.
     public static let logsDirectory = "/Library/Managed Users/logs"
     /// The prefix of the line `manageusers delete --plan` prints last.
@@ -35,45 +31,6 @@ public enum CleanupConstants {
         guard !name.isEmpty, name.count <= 255, !name.hasPrefix("-"), !name.hasPrefix(".") else { return false }
         return name.unicodeScalars.allSatisfy {
             CharacterSet.alphanumerics.contains($0) || $0 == "." || $0 == "_" || $0 == "-" || $0 == "@"
-        }
-    }
-}
-
-public enum PathTrust {
-    /// Root runs only a binary that root alone can change: the file and every
-    /// directory above it must be root-owned and not group- or world-writable,
-    /// and none of them a symlink. Returns the reason when that does not hold.
-    public static func untrustedPathProblem(_ path: String) -> String? {
-        var current = URL(fileURLWithPath: path).standardized.path
-        while true {
-            var info = stat()
-            guard lstat(current, &info) == 0 else {
-                return "\(current) does not exist"
-            }
-            if (info.st_mode & S_IFMT) == S_IFLNK {
-                return "\(current) is a symbolic link"
-            }
-            if info.st_uid != 0 {
-                return "\(current) is not owned by root"
-            }
-            if info.st_mode & (S_IWGRP | S_IWOTH) != 0 {
-                return "\(current) is writable by users other than root"
-            }
-            if current == "/" { return nil }
-            current = (current as NSString).deletingLastPathComponent
-            if current.isEmpty { current = "/" }
-        }
-    }
-
-    /// The paths the check walks, from the file up to /.
-    public static func checkedPaths(_ path: String) -> [String] {
-        var paths: [String] = []
-        var current = URL(fileURLWithPath: path).standardized.path
-        while true {
-            paths.append(current)
-            if current == "/" { return paths }
-            current = (current as NSString).deletingLastPathComponent
-            if current.isEmpty { current = "/" }
         }
     }
 }

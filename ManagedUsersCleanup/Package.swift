@@ -1,18 +1,16 @@
 // swift-tools-version:6.0
 import PackageDescription
 
-// Managed Users Cleanup: the Prefs / Run / Logs window for manageusers. It stands
-// apart from the command-line package; the manageusers tool, its paths and its
-// name are unchanged, and the GUI reaches the tool only through the root helper.
+// The app, privileged helper and command line share one executable.
 let package = Package(
     name: "ManagedUsersCleanup",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "ManagedUsersCleanupApp", targets: ["ManagedUsersCleanupApp"]),
-        .executable(name: "ManagedUsersCleanupHelper", targets: ["ManagedUsersCleanupHelper"])
+        .executable(name: "manageduserscleanup", targets: ["ManagedUsersCleanupApp"])
     ],
+    dependencies: [.package(name: "SharedDeviceManageUsers", path: "..")],
     targets: [
         .target(
             name: "ManagedUsersCleanupXPC",
@@ -20,12 +18,19 @@ let package = Package(
         ),
         .executableTarget(
             name: "ManagedUsersCleanupApp",
-            dependencies: ["ManagedUsersCleanupXPC"],
+            dependencies: [
+                "ManagedUsersCleanupXPC",
+                "ManagedUsersCleanupHelper",
+                .product(name: "ManageUsersCore", package: "SharedDeviceManageUsers"),
+            ],
             path: "Sources/ManagedUsersCleanupApp"
         ),
-        .executableTarget(
+        .target(
             name: "ManagedUsersCleanupHelper",
-            dependencies: ["ManagedUsersCleanupXPC"],
+            dependencies: [
+                "ManagedUsersCleanupXPC",
+                .product(name: "ManageUsersCore", package: "SharedDeviceManageUsers"),
+            ],
             path: "Sources/ManagedUsersCleanupHelper"
         ),
         .testTarget(

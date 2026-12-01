@@ -1,5 +1,4 @@
 import Foundation
-import Logging
 
 // MARK: - User Management Constants
 struct UserManagementConstants {
@@ -32,7 +31,6 @@ struct DeletionPolicy {
 // MARK: - User Manager Class
 class UserManager {
     private let config: UserDeletionConfig
-    private let logger: Logging.Logger
     private let lockDir = "/var/run/ManageUsers.lock"
     private let managementLog = ManagementLog.shared
     private let userSessionsPlist = "/Library/Management/Cache/UserSessions.plist"
@@ -48,15 +46,20 @@ class UserManager {
     private var failedCount = 0
     private var plannedDeletions: [(name: String, reason: String)] = []
     private let preferences: ManageUsersPreferences
+    private let output: (@Sendable (String) -> Void)?
 
-    init(config: UserDeletionConfig, preferences: ManageUsersPreferences = .system) {
+    init(
+        config: UserDeletionConfig,
+        preferences: ManageUsersPreferences = .system,
+        output: (@Sendable (String) -> Void)? = nil
+    ) {
         self.config = config
         self.preferences = preferences
-        LoggingSystem.bootstrap(StreamLogHandler.standardOutput)
-        self.logger = Logging.Logger(label: "UserManager")
+        self.output = output
     }
 
     func run() async throws {
+        try Task.checkCancellation()
         await log(.info, "===== ManageUsers started =====")
         await log(.info, "Log file: \(managementLog.path)")
         await log(.info, "UserSessions plist: \(userSessionsPlist)")
@@ -69,7 +72,7 @@ class UserManager {
             await log(.info, "No sessions tracked yet (\(userSessionsPlist) does not exist); no account was evaluated or deleted.")
             await log(.info, "===== ManageUsers completed =====")
             if config.printPlan {
-                print(Self.planLine([]))
+                emitPlan([])
             }
             return
         case .untrusted:
@@ -125,7 +128,7 @@ class UserManager {
         await log(.info, "Run summary: \(deletedCount) deleted, \(failedCount) failed\(config.simulationMode ? " (simulation)" : "").")
         await log(.info, "===== ManageUsers completed =====")
         if config.printPlan {
-            print(Self.planLine(plannedDeletions))
+            emitPlan(plannedDeletions)
         }
         if failedCount > 0 { throw UserManagerError.deletionsFailed(failedCount) }
     }
@@ -157,7 +160,21 @@ class UserManager {
     }
 
     private func log(_ level: LogLevel, _ message: String) async {
-        managementLog.write(level, message)
+        emitLog(level, message)
+    }
+
+    private func emitLog(_ level: LogLevel, _ message: String) {
+        let line = managementLog.write(level, message)
+        output?(line)
+    }
+
+    private func emitPlan(_ planned: [(name: String, reason: String)]) {
+        let line = Self.planLine(planned)
+        if let output {
+            output(line)
+        } else {
+            print(line)
+        }
     }
 
 
@@ -354,6 +371,7 @@ class UserManager {
         await log(.info, "Processing deferred deletions: \(deferredUsers)")
         
         for user in deferredUsers {
+            try Task.checkCancellation()
             guard inspector.exists(user) else {
                 await log(.info, "Deferred user '\(user)' no longer exists.")
                 continue
@@ -418,6 +436,7 @@ class UserManager {
         let allUsers = Set(lastLogins.keys).union(Set(creationDates.keys))
 
         for user in allUsers.sorted() {
+            try Task.checkCancellation()
             guard inspector.exists(user) else {
                 await log(.debug, "'\(user)' has no account any more; nothing to delete.")
                 continue
@@ -437,6 +456,7 @@ class UserManager {
     }
     
     private func deleteUser(_ username: String, reason: String) async throws {
+        try Task.checkCancellation()
         if config.simulationMode {
             plannedDeletions.append((username, reason))
             await log(.info, "SIMULATION: would delete '\(username)' (\(reason)); nothing was changed.")
@@ -452,7 +472,7 @@ class UserManager {
         }
 
         await log(.info, "Deleting '\(username)'.")
-        let deleter = UserDeleter(log: { level, message in ManagementLog.shared.write(level, message) })
+        let deleter = UserDeleter(log: emitLog)
         do {
             try deleter.delete(username)
             deletedCount += 1
@@ -469,6 +489,7 @@ class UserManager {
     private func cleanupOrphanedUsers() async throws {
         await log(.info, "Checking accounts that have no home folder.")
         for user in inspector.localUserNames().sorted() {
+            try Task.checkCancellation()
             guard !FileManager.default.fileExists(atPath: "/Users/\(user)") else { continue }
             let decision = decide(user, lastLogin: nil, recordedCreation: nil)
             if decision.shouldDelete {
