@@ -202,37 +202,6 @@ private struct FakeSource: PreferenceSource {
     }
 }
 
-// MARK: - The tool path the helper trusts
-
-@Suite struct PathTrustTests {
-    @Test func toolLivesInItsOwnFolder() {
-        #expect(CleanupConstants.toolExecutablePath == "/usr/local/manageusers/manageusers")
-        #expect(PathTrust.checkedPaths(CleanupConstants.toolExecutablePath)
-                == ["/usr/local/manageusers/manageusers", "/usr/local/manageusers", "/usr/local", "/usr", "/"])
-    }
-
-    @Test func rootOwnedSystemBinaryIsTrusted() {
-        #expect(PathTrust.untrustedPathProblem("/bin/ls") == nil)
-    }
-
-    @Test func userOwnedOrLinkedPathsAreRefused() throws {
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent("muc-trust-\(UUID().uuidString)").path
-        try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(atPath: dir) }
-        let tool = (dir as NSString).appendingPathComponent("manageusers")
-        try Data().write(to: URL(fileURLWithPath: tool))
-        #expect(PathTrust.untrustedPathProblem(tool)?.contains("not owned by root") == true)
-
-        let link = (dir as NSString).appendingPathComponent("link")
-        try fm.createSymbolicLink(atPath: link, withDestinationPath: "/bin/ls")
-        #expect(PathTrust.untrustedPathProblem(link)?.contains("symbolic link") == true)
-
-        #expect(PathTrust.untrustedPathProblem(dir + "/missing")?.contains("does not exist") == true)
-    }
-}
-
-
 @Suite("Managed preferences file check")
 struct ManagedPreferencesFileTests {
     @Test("Finds a key set in a managed preferences plist, and only that key")

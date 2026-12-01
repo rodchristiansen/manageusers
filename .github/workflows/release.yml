@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - 'pilot-v*'
   workflow_dispatch:
 
 permissions:
@@ -36,7 +37,14 @@ jobs:
 
       - name: Version from tag
         id: ver
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          version="${GITHUB_REF_NAME#pilot-}"
+          version="${version#v}"
+          if [[ "$GITHUB_REF_NAME" == pilot-v* && ! "$version" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{4}$ ]]; then
+            echo "Expected pilot-vYYYY.MM.DD.HHMM, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build unsigned package
         env:
@@ -49,8 +57,10 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ startsWith(github.ref, 'refs/tags/pilot-v') && 'true' || '' }}
+          make_latest: ${{ startsWith(github.ref, 'refs/tags/pilot-v') && 'false' || '' }}
           name: ManageUsers ${{ steps.ver.outputs.VERSION }}
-          body: Unsigned package built from this tag. It installs manageusers and the Managed Users Cleanup window with its helper. Sign the app, helper and tool with your own Developer ID Application identity, then sign and notarize the package, before deployment; the window's helper refuses every client until it is signed.
+          body: Unsigned package built from this tag. Managed Users Cleanup uses one app executable for its window, command line, and privileged helper. The package includes a standalone CLI for macOS 12 and 13. Sign the app and standalone CLI with your Developer ID Application identity, then sign and notarize the installer before deployment.
           files: |
             artifacts/ManageUsers-${{ steps.ver.outputs.VERSION }}.pkg
             artifacts/ManageUsers-${{ steps.ver.outputs.VERSION }}.pkg.sha256

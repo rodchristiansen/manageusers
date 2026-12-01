@@ -59,6 +59,10 @@ struct DeleteUsers: AsyncParsableCommand {
     var only: [String] = []
 
     mutating func run() async throws {
+        try await run(output: nil)
+    }
+
+    func run(output: (@Sendable (String) -> Void)?) async throws {
         var config = UserDeletionConfig(
             simulationMode: plan || simulate || !live,
             forceMode: force,
@@ -70,7 +74,7 @@ struct DeleteUsers: AsyncParsableCommand {
         config.printPlan = plan
         config.onlyAccounts = only.isEmpty ? nil : Set(only.map { $0.lowercased() })
         
-        let manager = UserManager(config: config)
+        let manager = UserManager(config: config, output: output)
         try await manager.run()
     }
 }
@@ -258,10 +262,22 @@ struct Remediation: AsyncParsableCommand {
 }
 
 // MARK: - Main Command
-// The entry point is @main rather than top-level code: from main.swift,
-// `await ManageUsers.main()` resolved to the synchronous entry point, which ran
-// each async command's default synchronous run() and only printed help.
-@main
+public enum ManageUsersCLI {
+    public static func run() async {
+        await ManageUsers.main()
+    }
+
+    /// Runs the account cleanup operation from the privileged app helper
+    /// without executing a second binary or exiting the helper process.
+    public static func runCleanup(
+        arguments: [String],
+        output: @escaping @Sendable (String) -> Void
+    ) async throws {
+        let command = try DeleteUsers.parse(arguments)
+        try await command.run(output: output)
+    }
+}
+
 struct ManageUsers: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "SharedDevice User Management Tool",
@@ -274,6 +290,7 @@ struct ManageUsers: AsyncParsableCommand {
         subcommands: [
             DeleteUsers.self,
             UserSessions.self,
+            EndOfTermCleanup.self,
             Remediation.self,
         ],
         defaultSubcommand: DeleteUsers.self

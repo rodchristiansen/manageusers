@@ -15,6 +15,8 @@ struct ManageUsersPreferences {
         static let deletionStrategy = "DeletionStrategy"
         /// Accounts never deleted, in addition to the built-in exclusions.
         static let additionalExclusions = "AdditionalExclusions"
+        static let endOfTermAccount = "EndOfTermCleanupAccount"
+        static let endOfTermFolders = "EndOfTermCleanupFolders"
     }
 
     typealias Reader = (String) -> Any?

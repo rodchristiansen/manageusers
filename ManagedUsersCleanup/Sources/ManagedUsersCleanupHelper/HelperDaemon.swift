@@ -1,9 +1,9 @@
 //
-//  main.swift
+//  HelperDaemon.swift
 //  ManagedUsersCleanupHelper
 //
 //  Privileged XPC helper daemon. The package installs it as a system
-//  LaunchDaemon; it runs manageusers in a fixed mode and writes its
+//  LaunchDaemon; it runs cleanup in a fixed mode and writes its
 //  system-level preferences for the Managed Users Cleanup window.
 //
 
@@ -53,7 +53,7 @@ final class HelperService: NSObject, NSXPCListenerDelegate, Sendable {
         connection.exportedObject = runner
 
         connection.invalidationHandler = { [weak runner] in
-            runner?.cancelRunningProcess()
+            runner?.cancelRunningTask()
         }
 
         connection.resume()
@@ -61,8 +61,12 @@ final class HelperService: NSObject, NSXPCListenerDelegate, Sendable {
     }
 }
 
-let delegate = HelperService()
-let listener = NSXPCListener(machServiceName: kHelperMachServiceName)
-listener.delegate = delegate
-listener.resume()
-RunLoop.current.run()
+package enum HelperDaemon {
+    package static func run() {
+        let delegate = HelperService()
+        let listener = NSXPCListener(machServiceName: kHelperMachServiceName)
+        listener.delegate = delegate
+        listener.resume()
+        withExtendedLifetime(delegate) { RunLoop.current.run() }
+    }
+}

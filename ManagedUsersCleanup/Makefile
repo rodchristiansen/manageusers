@@ -1,10 +1,10 @@
 #!/usr/bin/make -f
 #
 # Managed Users Cleanup build
-# Builds the app bundle, with the privileged helper inside. It ships in the one
+# Builds the app bundle with one executable for the GUI, helper and CLI. It ships in the one
 # manageusers package, built by ../packaging/build-pkg.sh, which calls `make app`.
-# With SIGNING_IDENTITY_APP set it signs the app and helper; without it they stay
-# unsigned, as the public release does. An unsigned helper refuses every client.
+# With SIGNING_IDENTITY_APP set it signs the app bundle. In an unsigned build,
+# helper mode refuses every client.
 #
 
 -include .env
@@ -19,13 +19,13 @@ BUILD_DIR = build
 PKG_ROOT = $(BUILD_DIR)/pkg-root
 APP_BUNDLE_PATH = Applications/Utilities/Managed Users Cleanup.app
 APP_CONTENTS = $(PKG_ROOT)/$(APP_BUNDLE_PATH)/Contents
-GUI_BINARY_NAME = ManagedUsersCleanup
-HELPER_BINARY_NAME = ManagedUsersCleanupHelper
+APP_EXECUTABLE = manageduserscleanup
 HELPER_LABEL = com.github.manageusers.helper
+TERM_CLEANUP_LABEL = com.github.manageusers.end-of-term
 APP_IDENTIFIER = com.github.manageusers.gui
 
 # The output path differs between toolchains, so ask SwiftPM for it.
-SWIFT_BUILD_DIR = $(shell swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+SWIFT_BUILD_DIR = $(shell swift build -c release --arch arm64 --show-bin-path)
 
 # The app icon is an Icon Composer bundle. actool compiles it into Assets.car,
 # which holds the macOS 26 icon with its light and dark appearances, and a
@@ -45,11 +45,11 @@ all: app
 # window chrome (a title bar plus a small tab strip) instead of the toolbar tabs.
 SDK_VERSION := $(shell xcrun --show-sdk-version)
 # The version is stamped after linking with vtool, because linker flags passed
-# through a universal SwiftPM build reach clang without -Xlinker on some Xcodes.
+# through some SwiftPM builds reach clang without -Xlinker on some Xcodes.
 DEPLOYMENT_TARGET = 14.0
 
 build:
-	swift build -c release --arch arm64 --arch x86_64
+	swift build -c release --arch arm64
 
 test:
 	swift test
@@ -71,13 +71,13 @@ icon:
 	rm -rf "$(ICON_BUILD_DIR)"; mkdir -p "$(ICON_BUILD_DIR)" "$(APP_CONTENTS)/Resources"; \
 	echo "Compiling $(ICON_SOURCE) with actool from $$dev"; \
 	DEVELOPER_DIR="$$dev" xcrun actool \
-		--compile "$(ICON_BUILD_DIR)" \
+		--compile "$(abspath $(ICON_BUILD_DIR))" \
 		--platform macosx \
 		--minimum-deployment-target $(DEPLOYMENT_TARGET) \
 		--app-icon "$(ICON_NAME)" \
-		--output-partial-info-plist "$(ICON_BUILD_DIR)/partial-info.plist" \
+		--output-partial-info-plist "$(abspath $(ICON_BUILD_DIR))/partial-info.plist" \
 		--warnings --errors \
-		"$(ICON_SOURCE)" > /dev/null; \
+		"$(abspath $(ICON_SOURCE))" > /dev/null; \
 	for out in Assets.car "$(ICON_NAME).icns"; do \
 		[ -f "$(ICON_BUILD_DIR)/$$out" ] || { echo "error: actool did not produce $$out" >&2; exit 1; }; \
 		cp "$(ICON_BUILD_DIR)/$$out" "$(APP_CONTENTS)/Resources/$$out"; \
@@ -85,9 +85,8 @@ icon:
 
 app: build
 	@rm -rf "$(PKG_ROOT)"
-	@mkdir -p "$(APP_CONTENTS)/MacOS" "$(APP_CONTENTS)/Resources" "$(APP_CONTENTS)/Library/LaunchDaemons"
-	@cp "$(SWIFT_BUILD_DIR)/ManagedUsersCleanupApp" "$(APP_CONTENTS)/MacOS/$(GUI_BINARY_NAME)"
-	@cp "$(SWIFT_BUILD_DIR)/ManagedUsersCleanupHelper" "$(APP_CONTENTS)/MacOS/$(HELPER_BINARY_NAME)"
+	@mkdir -p "$(APP_CONTENTS)/MacOS" "$(APP_CONTENTS)/Resources" "$(APP_CONTENTS)/Library/LaunchDaemons" "$(APP_CONTENTS)/Library/LaunchAgents"
+	@cp "$(SWIFT_BUILD_DIR)/$(APP_EXECUTABLE)" "$(APP_CONTENTS)/MacOS/$(APP_EXECUTABLE)"
 	@chmod 755 "$(APP_CONTENTS)/MacOS/"*
 	@for bin in "$(APP_CONTENTS)/MacOS/"*; do \
 		vtool -set-build-version macos $(DEPLOYMENT_TARGET) $(SDK_VERSION) -replace -output "$$bin.stamped" "$$bin" && \
@@ -97,10 +96,9 @@ app: build
 	     -e 's/{{BUILD_NUMBER}}/$(BUILD_NUMBER)/g' \
 	     packaging/resources/Info.plist.template > "$(APP_CONTENTS)/Info.plist"
 	@cp packaging/LaunchDaemons/$(HELPER_LABEL).plist "$(APP_CONTENTS)/Library/LaunchDaemons/"
+	@cp packaging/LaunchAgents/$(TERM_CLEANUP_LABEL).plist "$(APP_CONTENTS)/Library/LaunchAgents/"
 	@$(MAKE) --no-print-directory icon
 ifneq ($(SIGNING_IDENTITY_APP),)
-	@codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp \
-		--identifier $(HELPER_LABEL) "$(APP_CONTENTS)/MacOS/$(HELPER_BINARY_NAME)"
 	@codesign --force --sign "$(SIGNING_IDENTITY_APP)" --options runtime --timestamp \
 		--identifier $(APP_IDENTIFIER) "$(PKG_ROOT)/$(APP_BUNDLE_PATH)"
 	@echo "Signed app bundle"
@@ -110,7 +108,7 @@ endif
 
 verify:
 	@codesign --verify --strict --verbose=2 "$(PKG_ROOT)/$(APP_BUNDLE_PATH)"
-	@codesign -dr - "$(APP_CONTENTS)/MacOS/$(HELPER_BINARY_NAME)"
+	@codesign -dr - "$(PKG_ROOT)/$(APP_BUNDLE_PATH)"
 
 clean:
 	@rm -rf $(BUILD_DIR) .build

@@ -9,6 +9,7 @@ let package = Package(
         .macOS(.v12) // Requires macOS 12 or later for modern system APIs
     ],
     products: [
+        .library(name: "ManageUsersCore", targets: ["ManageUsersCore"]),
         .executable(
             name: "manageusers",
             targets: ["manageusers"]
@@ -19,17 +20,18 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-log", from: "1.5.0"),
     ],
     targets: [
-        .executableTarget(
-            name: "manageusers",
+        .target(
+            name: "ManageUsersCore",
             dependencies: [
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
                 .product(name: "Logging", package: "swift-log"),
             ],
             path: "Sources"
         ),
+        .executableTarget(name: "manageusers", dependencies: ["ManageUsersCore"], path: "CLI"),
         .testTarget(
             name: "ManageUsersTests",
-            dependencies: ["manageusers"],
+            dependencies: ["ManageUsersCore"],
             path: "Tests/ManageUsersTests"
         ),
     ]
