@@ -290,6 +290,7 @@ struct ManageUsers: AsyncParsableCommand {
         subcommands: [
             DeleteUsers.self,
             UserSessions.self,
+            UserStorage.self,
             EndOfTermCleanup.self,
             Remediation.self,
         ],
