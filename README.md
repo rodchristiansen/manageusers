@@ -1,6 +1,6 @@
 # Mac User Management Tool
 
-A comprehensive **Swift 6.1+ native binary** for shared macOS device user management. This tool provides sophisticated user deletion policies, session tracking, and system remediation capabilities with full institutional code signing support.
+A native Swift tool for shared macOS device user management: user deletion policies, session tracking and system remediation. It installs as one app, `/Applications/Utilities/Managed Users Cleanup.app`, whose single executable, `manageduserscleanup`, is the window, the privileged helper and the command line.
 
 ## Features
 
@@ -11,22 +11,20 @@ A comprehensive **Swift 6.1+ native binary** for shared macOS device user manage
 - **SessionTracker.swift** - Native Swift user session tracking
 - **UserManager.swift** - Comprehensive user deletion policies
 - **RemediationManager.swift** - System maintenance and remediation tools
-- **ManageUsers.entitlements** - Full Disk Access permissions
 
-### Institutional Code Signing Setup
+### Packaging
 
-- **.env configuration** - Secure Developer ID integration
-- **build.sh** - Automated compilation and signing with universal binary support
-- **setup.sh** - Development environment configuration
-- **Universal binary** - x86_64 and arm64 architecture support
+- **packaging/build-pkg.sh** - Builds the one installer package
+- **packaging/scripts** - The package's preinstall and postinstall
+- **ManagedUsersCleanup/** - The app: window, helper and command line in one executable
 
 ### All Original Features Preserved
 
 **User Management Commands:**
 ```bash
-./manageusers delete --simulate --days 30 --verbose
-./manageusers sessions --output /tmp/sessions.plist
-./manageusers remediate cleanup-orphans --verbose
+manageduserscleanup delete --simulate --days 30 --verbose
+manageduserscleanup sessions --output /tmp/sessions.plist
+manageduserscleanup remediate cleanup-orphans --verbose
 ```
 
 **Enhanced Remediation Tools:**
@@ -40,72 +38,68 @@ A comprehensive **Swift 6.1+ native binary** for shared macOS device user manage
 
 ## Requirements
 
-- **macOS 12+** (Monterey or later)
-- **Swift 6.1+** for compilation
+- **macOS 14+** on Apple silicon for the installed app and its command
+- **Swift 6.1+** and **Xcode 27** to build the package (the app icon needs its `actool`)
 - **Developer ID Application certificate** for code signing
 - **Full Disk Access** permissions for deployment
 
 ## Quick Start
 
-### 1. Clone and Setup
+### 1. Clone, build and test
 
 ```bash
 git clone https://github.com/rodchristiansen/manageusers.git
 cd manageusers
-./setup.sh
+swift build
+swift test
 ```
 
-### 2. Configure Signing
-
-Copy the environment template and configure your signing identity:
+### 2. Build the package
 
 ```bash
-cp .env.example .env
-# Edit .env with your Developer ID certificate details
+packaging/build-pkg.sh "$(date +%Y.%m.%d.%H%M)" ./release
 ```
 
-### 3. Build and Sign
-
-```bash
-./build.sh
-```
-
-The signed binary will be available at `./release/manageusers`.
+The unsigned package is `./release/ManageUsers-<version>.pkg`. Set `SIGNING_IDENTITY_APP` to a Developer ID Application identity to sign the app, and pass a Developer ID Installer identity as the third argument to sign the package.
 
 ## Installation
 
-### Munki Package Integration
-
-The binary is designed for easy integration into Munki packages:
-
-1. Build the signed binary using `./build.sh`
-2. Copy `./release/manageusers` to your package payload
-3. Set executable permissions: `chmod +x manageusers` 
-4. Configure Full Disk Access entitlements in your package
-
 ### Install layout
 
-manageusers has its own folder, as outset has `/usr/local/outset`:
+One app, one executable, and no symlinks:
 
 | Path | What |
 |---|---|
-| `/usr/local/manageusers/manageusers` | The tool |
-| `/usr/local/bin/manageusers` | Symlink to it, for the PATH |
-| `/Applications/Utilities/Managed Users Cleanup.app` | The Prefs / Run / Logs window, with its privileged helper inside |
-| `/Library/LaunchDaemons/com.github.manageusers.helper.plist` | The helper's on-demand LaunchDaemon |
+| `/Applications/Utilities/Managed Users Cleanup.app` | The Prefs / Run / Logs window. Its one executable, `Contents/MacOS/manageduserscleanup`, is also the command line and the privileged helper |
+| `/etc/paths.d/manageusers` | One line, `/Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS`, which puts `manageduserscleanup` on the `PATH` |
+| `/Library/LaunchDaemons/com.github.manageusers.helper.plist` | The helper's on-demand LaunchDaemon; it runs the app's executable |
 | `/Library/Managed Users/logs` | Day logs |
 
-`packaging/build-pkg.sh <version> <output-dir> [installer identity]` builds the one package, `com.github.rodchristiansen.manageusers`, holding the tool and the window (see `ManagedUsersCleanup/README.md`); set `SIGNING_IDENTITY_APP` to sign the app and helper. Installing it runs nothing: the postinstall registers the helper's Mach service, launchd starts the helper only when the window connects, and the tool runs only from Run in the window. On macOS 13 and older the package still installs the tool, but the helper is not loaded. The window used to ship as its own package, `com.github.manageusers.gui`; the postinstall forgets that receipt, since its files now belong to this package. Its preinstall removes the 2.x layout: a plain binary at `/usr/local/bin/manageusers`, and the `/Library/Management/Scripts/ManageUsers.sh` symlink, removed only when it points at that binary so the legacy bash script at the same path is never touched.
+The command is `manageduserscleanup`. The old name, `manageusers`, is retired: the package installs nothing in `/usr/local`, and a new shell finds the command through `/etc/paths.d/manageusers` (a shell that was already open keeps its old `PATH`). A script or launchd job should call the executable by its full path:
+
+```bash
+"/Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/manageduserscleanup" delete --simulate
+```
+
+`packaging/build-pkg.sh <version> <output-dir> [installer identity]` builds the one package, `com.github.rodchristiansen.manageusers` (see `ManagedUsersCleanup/README.md`); set `SIGNING_IDENTITY_APP` to sign the app. Installing it runs nothing: the postinstall registers the helper's Mach service, launchd starts the helper only when the window connects, and a cleanup runs only from Run in the window. The app needs macOS 14 or later; on an older system the package installs, but the helper is not loaded and the command does not run. The window used to ship as its own package, `com.github.manageusers.gui`; the postinstall forgets that receipt, since its files now belong to this package.
+
+On upgrade the preinstall removes what older builds left outside the app:
+
+| Path | Removed when |
+|---|---|
+| `/usr/local/bin/manageusers` | It is a symlink to the app's executable or to `/usr/local/manageusers/manageusers`, or the plain binary the 2.x package installed |
+| `/usr/local/manageusers` | Its `manageusers` entry is the old binary or a symlink to the app's executable; the folder goes only if nothing else is in it |
+| `/Library/Management/Scripts/ManageUsers.sh` | It is a symlink to one of the paths above; the legacy bash script at the same path is never touched |
+
+A symlink that points anywhere else is left alone, and so is everything else in `/Library/Management`.
 
 ### Manual Installation
 
 ```bash
-sudo mkdir -p /usr/local/manageusers
-sudo install -o root -g wheel -m 755 ./release/manageusers /usr/local/manageusers/manageusers
-sudo ln -sf /usr/local/manageusers/manageusers /usr/local/bin/manageusers
-
-# Grant Full Disk Access via System Preferences > Privacy & Security
+sudo installer -pkg ./release/ManageUsers-<version>.pkg -target /
 ```
+
+Grant Full Disk Access in System Settings > Privacy & Security, or with a configuration profile.
 
 ## Usage
 
@@ -113,17 +107,17 @@ sudo ln -sf /usr/local/manageusers/manageusers /usr/local/bin/manageusers
 
 ```bash
 # Simulate user deletions (safe mode)
-./manageusers delete --simulate --verbose
+manageduserscleanup delete --simulate --verbose
 
 # Delete for real (simulation is the default; --live is required)
-./manageusers delete --live
+manageduserscleanup delete --live
 
 # Use custom exclusions list
-./manageusers delete --exclusions-plist /path/to/exclusions.plist
+manageduserscleanup delete --exclusions-plist /path/to/exclusions.plist
 
 # Deletion strategies
-./manageusers delete --strategy login-and-creation  # Default
-./manageusers delete --strategy creation-only       # Account age only
+manageduserscleanup delete --strategy login-and-creation  # Default
+manageduserscleanup delete --strategy creation-only       # Account age only
 ```
 
 **Available Flags:**
@@ -169,86 +163,64 @@ Deletion runs as root with `sysadminctl -deleteUser -secure`, falls back to remo
 
 ```bash
 # Track all session types
-./manageusers sessions --verbose
+manageduserscleanup sessions --verbose
 
 # Track specific session types
-./manageusers sessions --session-type gui
-./manageusers sessions --session-type ssh  
-./manageusers sessions --session-type gui_ssh
+manageduserscleanup sessions --session-type gui
+manageduserscleanup sessions --session-type ssh  
+manageduserscleanup sessions --session-type gui_ssh
 
 # Generate session data to custom location
-./manageusers sessions --output /tmp/user_sessions.plist
+manageduserscleanup sessions --output /tmp/user_sessions.plist
 
 # Generate session data without user management
-./manageusers sessions --generate-only
+manageduserscleanup sessions --generate-only
 ```
 
 ### System Remediation
 
 ```bash
 # Check SecureToken status for all users
-./manageusers remediate secure-token --verbose
+manageduserscleanup remediate secure-token --verbose
 
 # Check specific user
-./manageusers remediate secure-token john.doe
+manageduserscleanup remediate secure-token john.doe
 
 # Report orphaned accounts and home folders (simulation is the default)
-./manageusers remediate cleanup-orphans --verbose
+manageduserscleanup remediate cleanup-orphans --verbose
 
 # Remove orphans older than 28 days, through the same rules as `delete`
-./manageusers remediate cleanup-orphans --live --days 28
+manageduserscleanup remediate cleanup-orphans --live --days 28
 
 # Count users and analyze discrepancies
-./manageusers remediate count
+manageduserscleanup remediate count
 
 # List all users with properties
-./manageusers remediate list --verbose
+manageduserscleanup remediate list --verbose
 
 # Emergency: delete every account the rules allow, with no age threshold (DANGEROUS)
-./manageusers remediate delete-all             # simulation
-./manageusers remediate delete-all --live      # asks for confirmation
+manageduserscleanup remediate delete-all             # simulation
+manageduserscleanup remediate delete-all --live      # asks for confirmation
 
 # Manage XCreds authentication
-./manageusers remediate xcreds --verbose
+manageduserscleanup remediate xcreds --verbose
 
 # Flush directory services and system caches
-./manageusers remediate flush-cache
+manageduserscleanup remediate flush-cache
 ```
 
-## Enterprise Configuration
+## Code Signing
 
-### .env File Setup
+`packaging/build-pkg.sh` reads two identities:
 
-Create a `.env` file with your institutional signing configuration:
+- `SIGNING_IDENTITY_APP`, in the environment or in `ManagedUsersCleanup/.env`: a Developer ID Application identity, used to sign the app bundle.
+- The third argument: a Developer ID Installer identity, used to sign the package.
 
 ```bash
-# Code Signing Configuration
-CODE_SIGN_IDENTITY="YOUR_CERTIFICATE_HASH_OR_NAME"
-KEYCHAIN_PATH="${HOME}/Library/Keychains/signing.keychain"
-
-# Optional: Keychain password (use with caution)
-# KEYCHAIN_PASSWORD=""
-
-# Optional: Notarization settings
-# NOTARIZE_USERNAME="your-apple-id@example.com" 
-# NOTARIZE_PASSWORD="@keychain:AC_PASSWORD"
-# NOTARIZE_TEAM_ID="YOUR_TEAM_ID"
-
-# Build configuration
-BUILD_CONFIGURATION="release"
-TARGET_ARCHITECTURES="x86_64,arm64"
-PKG_OUTPUT_PATH="./release"
+security find-identity -v
 ```
 
-### Finding Your Certificate
-
-```bash
-# List available code signing certificates
-security find-identity -v -p codesigning
-
-# Use the SHA-1 hash for specific identification
-CODE_SIGN_IDENTITY="ABC123DEF456..." # From security output
-```
+That lists the identities in your keychains.
 
 ## Development
 
@@ -264,54 +236,30 @@ swift build
 # Build release version  
 swift build -c release
 
-# Build with specific architectures
-swift build -c release --arch x86_64 --arch arm64
+# Run the package script checks against temporary target roots
+packaging/tests/install-scripts.sh
 ```
 
 ### Project Structure
 
 ```
 manageusers/
-├── Package.swift              # Swift Package Manager manifest
-├── Sources/
-│   ├── main.swift            # ArgumentParser CLI entry point
-│   ├── SessionTracker.swift  # User session tracking
-│   ├── UserManager.swift     # User deletion policies  
-│   └── RemediationManager.swift # System maintenance
-├── ManageUsers.entitlements   # Full Disk Access permissions
-├── build.sh                  # Build and signing automation
-├── setup.sh                  # Development environment setup
-├── .env.example             # Environment configuration template
-└── README.md               # This file
+├── Package.swift              # ManageUsersCore library and its tests
+├── Sources/                   # Commands, deletion policies, session tracking, remediation
+├── CLI/                       # Thin entry point for running the library from a source build
+├── Tests/
+├── ManagedUsersCleanup/       # The app: window, helper and command line in one executable
+├── packaging/
+│   ├── build-pkg.sh           # Builds the installer package
+│   ├── scripts/               # preinstall and postinstall
+│   └── tests/                 # Checks for those scripts
+└── README.md
 ```
 
 ### Dependencies
 
 - **[swift-argument-parser](https://github.com/apple/swift-argument-parser)** - Command-line argument parsing
 - **[swift-log](https://github.com/apple/swift-log)** - Structured logging
-
-## Production Ready
-
-### Successfully Built & Signed
-
-```
-Binary Format: Mach-O universal (x86_64 arm64)
-Authority: Developer ID Application: [Your Organization]
-Team Identifier: [Your Team ID] 
-Status: Signed and verified ✓
-Runtime Version: macOS 12.0+
-Entitlements: Full Disk Access
-```
-
-### Ready for Deployment
-
-Your binary is ready for:
-
-- **Munki package integration**
-- **Full Disk Access deployment** 
-- **Institutional code signing**
-- **macOS 12+ universal compatibility**
-- **Professional CLI interface with all original functionality**
 
 ## Security & Permissions
 
@@ -358,7 +306,6 @@ security list-keychains
 **Permission Errors:**
 - Ensure Full Disk Access is granted in System Preferences
 - Verify binary is properly code signed
-- Check entitlements are correctly applied
 
 ### Logging
 
@@ -367,9 +314,9 @@ Every run appends to `/Library/Managed Users/logs/manageusers.log` as `[yyyy-MM-
 Enable verbose logging for detailed troubleshooting:
 
 ```bash
-./manageusers delete --verbose
-./manageusers sessions --verbose  
-./manageusers remediate secure-token --verbose
+manageduserscleanup delete --verbose
+manageduserscleanup sessions --verbose  
+manageduserscleanup remediate secure-token --verbose
 ```
 
 ## Migration from Legacy Scripts
@@ -385,7 +332,6 @@ This Swift binary is a complete replacement for:
 - **Modern Swift safety features** - Memory safety and error handling
 - **Comprehensive error handling** - Detailed error reporting
 - **Institutional-grade code signing** - Enterprise deployment ready
-- **Universal binary support** - Intel and Apple Silicon compatible
 - **Structured logging** - Professional logging system
 - **Integrated remediation** - All tools in one binary
 

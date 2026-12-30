@@ -60,7 +60,7 @@ jobs:
           prerelease: ${{ startsWith(github.ref, 'refs/tags/pilot-v') && 'true' || '' }}
           make_latest: ${{ startsWith(github.ref, 'refs/tags/pilot-v') && 'false' || '' }}
           name: ManageUsers ${{ steps.ver.outputs.VERSION }}
-          body: Unsigned package built from this tag. Managed Users Cleanup uses one app executable for its window, command line, and privileged helper. The package includes a standalone CLI for macOS 12 and 13. Sign the app and standalone CLI with your Developer ID Application identity, then sign and notarize the installer before deployment.
+          body: Unsigned package built from this tag. Managed Users Cleanup uses one app executable for its window, command line, and privileged helper; the command is manageduserscleanup, on the PATH through /etc/paths.d/manageusers. Sign the app with your Developer ID Application identity, then sign and notarize the installer before deployment.
           files: |
             artifacts/ManageUsers-${{ steps.ver.outputs.VERSION }}.pkg
             artifacts/ManageUsers-${{ steps.ver.outputs.VERSION }}.pkg.sha256

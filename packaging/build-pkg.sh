@@ -1,18 +1,18 @@
 #!/bin/bash
-# Builds the manageusers installer package: the tool and its window, in one pkg.
+# Builds the manageusers installer package: one app, one executable, no links.
 #
-# Layout: the tool has its own folder, as outset has /usr/local/outset.
-#   /usr/local/manageusers/manageusers                 legacy CLI on macOS 12–13
-#   /usr/local/bin/manageusers                         compatibility link for the CLI
-#   /Applications/Utilities/Managed Users Cleanup.app  the Prefs / Run / Logs window,
-#                                                      with its privileged helper inside
+# Layout:
+#   /Applications/Utilities/Managed Users Cleanup.app  the Prefs / Run / Logs window;
+#       Contents/MacOS/manageduserscleanup is also the command line and the
+#       privileged helper
+#   /etc/paths.d/manageusers                           puts Contents/MacOS on the PATH
 #   /Library/LaunchDaemons/com.github.manageusers.helper.plist
 #                                                      the helper's on-demand LaunchDaemon
 # Data and logs live under /Library/Managed Users; the tool creates them.
+# Nothing is installed in /usr/local, and nothing is a symlink.
 #
-# The window is built by ManagedUsersCleanup/Makefile (make app). Set
-# SIGNING_IDENTITY_APP to have it sign the app and helper; the tool binary is
-# signed by build.sh.
+# The app is built by ManagedUsersCleanup/Makefile (make app). Set
+# SIGNING_IDENTITY_APP to have it sign the app bundle.
 #
 # Usage: packaging/build-pkg.sh <version> <output-dir> [installer-signing-identity]
 set -euo pipefail
@@ -29,16 +29,14 @@ REPO="$(pwd)"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 
-swift build -c release --product manageusers --arch arm64
-BIN="$(swift build -c release --product manageusers --arch arm64 --show-bin-path)/manageusers"
-
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 ROOT="$WORK/root"
-mkdir -p "$ROOT/usr/local/manageusers" "$ROOT/usr/local/bin" "$ROOT/Applications/Utilities" "$ROOT/Library/LaunchDaemons"
-cp "$BIN" "$ROOT/usr/local/manageusers/manageusers"
-chmod 755 "$ROOT/usr/local/manageusers" "$ROOT/usr/local/manageusers/manageusers"
-ln -s /usr/local/manageusers/manageusers "$ROOT/usr/local/bin/manageusers"
+mkdir -p "$ROOT/Applications/Utilities" "$ROOT/Library/LaunchDaemons" "$ROOT/etc/paths.d"
+
+# The command is the app's own executable, found through the PATH.
+echo "/$APP_REL/Contents/MacOS" > "$ROOT/etc/paths.d/manageusers"
+chmod 644 "$ROOT/etc/paths.d/manageusers"
 
 # The app bundle runs the GUI and the helper from one executable, stamped with
 # the package version (YYYY.MM.DD.HHMM, split into 2026.10.06 and 1342).
@@ -57,6 +55,12 @@ chmod 644 "$DAEMON"
 if /usr/libexec/PlistBuddy -c "Print :RunAtLoad" "$DAEMON" >/dev/null 2>&1 \
     || /usr/libexec/PlistBuddy -c "Print :KeepAlive" "$DAEMON" >/dev/null 2>&1; then
     echo "The helper LaunchDaemon must stay on demand: remove RunAtLoad and KeepAlive" >&2
+    exit 1
+fi
+
+# One executable and no links: stop if anything else got into the payload.
+if [[ -n "$(find "$ROOT" -type l -print -quit)" || -e "$ROOT/usr" ]]; then
+    echo "The payload must hold no symlinks and nothing under /usr" >&2
     exit 1
 fi
 
