@@ -15,6 +15,19 @@
 # Anything else is left where it is, and so is everything else in
 # /Library/Management.
 TARGET="${3%/}"
+
+# The app needs this macOS or later. An older Mac is refused here, before
+# anything is removed, so it keeps the tool it already has. The distribution
+# refuses it too; this covers an install that skips that check.
+# MANAGEUSERS_OS_VERSION stands in for the system's version in the script tests.
+MINIMUM_MACOS=14
+CURRENT="${MANAGEUSERS_OS_VERSION:-$(/usr/bin/sw_vers -productVersion)}"
+if [[ "${CURRENT%%.*}" != <-> ]] || (( ${CURRENT%%.*} < MINIMUM_MACOS )); then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - ERROR: Managed Users Cleanup needs macOS ${MINIMUM_MACOS} or later and this Mac runs macOS ${CURRENT:-unknown}; nothing was installed or removed" \
+        | /usr/bin/tee -a /private/tmp/manageusers-preinstall.log >&2
+    exit 1
+fi
+
 APP_EXECUTABLE="/Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/manageduserscleanup"
 OLD_DIR="/usr/local/manageusers"
 OLD_TOOL="${OLD_DIR}/manageusers"

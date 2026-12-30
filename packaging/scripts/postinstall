@@ -19,8 +19,8 @@ DAEMON_PLIST="${TARGET}/Library/LaunchDaemons/${LABEL}.plist"
 # so drop the old receipt: a later removal of that package must not take the
 # app and helper with it.
 OLD_GUI_RECEIPT="com.github.manageusers.gui"
-# The app is built for this macOS and later. On an older system the package
-# installs, but the helper is not loaded and the command does not run.
+# The app is built for this macOS and later. The distribution and the
+# preinstall refuse an older system, so this check is only a last guard.
 MINIMUM_MACOS=14
 APP_EXECUTABLE="${APP_PATH}/Contents/MacOS/manageduserscleanup"
 # The command is the app's own executable. Nothing links to it: this file puts

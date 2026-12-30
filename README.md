@@ -81,7 +81,7 @@ The command is `manageduserscleanup`. The old name, `manageusers`, is retired: t
 "/Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/manageduserscleanup" delete --simulate
 ```
 
-`packaging/build-pkg.sh <version> <output-dir> [installer identity]` builds the one package, `com.github.rodchristiansen.manageusers` (see `ManagedUsersCleanup/README.md`); set `SIGNING_IDENTITY_APP` to sign the app. Installing it runs nothing: the postinstall registers the helper's Mach service, launchd starts the helper only when the window connects, and a cleanup runs only from Run in the window. The app needs macOS 14 or later; on an older system the package installs, but the helper is not loaded and the command does not run. The window used to ship as its own package, `com.github.manageusers.gui`; the postinstall forgets that receipt, since its files now belong to this package.
+`packaging/build-pkg.sh <version> <output-dir> [installer identity]` builds the one package, `com.github.rodchristiansen.manageusers` (see `ManagedUsersCleanup/README.md`); set `SIGNING_IDENTITY_APP` to sign the app. Installing it runs nothing: the postinstall registers the helper's Mach service, launchd starts the helper only when the window connects, and a cleanup runs only from Run in the window. The app needs macOS 14 or later, and the package refuses to install on anything older: the distribution carries that minimum, and the preinstall checks it again before it removes anything, so an older Mac keeps the tool it already has. The window used to ship as its own package, `com.github.manageusers.gui`; the postinstall forgets that receipt, since its files now belong to this package.
 
 On upgrade the preinstall removes what older builds left outside the app:
 

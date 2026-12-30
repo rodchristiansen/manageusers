@@ -31,8 +31,11 @@ new_root() {
     print "keep me" > "${ROOT}/usr/local/bin/othertool"
 }
 
+# The scripts read the macOS version from MANAGEUSERS_OS_VERSION when it is
+# set, as they read the target from their third argument.
+OS_VERSION=15.2
 run() {
-    "${SCRIPTS}/$1" pkg "${WORK}" "${ROOT}" / >/dev/null 2>&1
+    MANAGEUSERS_OS_VERSION="${OS_VERSION}" "${SCRIPTS}/$1" pkg "${WORK}" "${ROOT}" / >/dev/null 2>&1
     rc=$?
 }
 
@@ -98,6 +101,35 @@ new_root clean
 run preinstall
 check "clean: preinstall exits 0" '[[ ${rc} -eq 0 ]]'
 check "clean: nothing created in /usr/local" 'absent "${ROOT}/usr/local/manageusers" && absent "${ROOT}/usr/local/bin/manageusers"'
+
+# A macOS older than the app supports: the preinstall refuses, and the tool
+# that Mac already has stays exactly as it was.
+new_root older
+print "binary" > "${ROOT}/usr/local/manageusers/manageusers"
+/bin/ln -s /usr/local/manageusers/manageusers "${ROOT}/usr/local/bin/manageusers"
+/bin/ln -s /usr/local/bin/manageusers "${ROOT}/Library/Management/Scripts/ManageUsers.sh"
+OS_VERSION=13.7.1
+run preinstall
+check "older macOS: preinstall refuses" '[[ ${rc} -ne 0 ]]'
+check "older macOS: the old binary is kept" '[[ -f "${ROOT}/usr/local/manageusers/manageusers" ]]'
+check "older macOS: the PATH symlink is kept" '[[ -L "${ROOT}/usr/local/bin/manageusers" ]]'
+check "older macOS: the ManageUsers.sh symlink is kept" '[[ -L "${ROOT}/Library/Management/Scripts/ManageUsers.sh" ]]'
+OS_VERSION=garbage
+new_root garbage
+print "binary" > "${ROOT}/usr/local/manageusers/manageusers"
+run preinstall
+check "unparseable version: preinstall refuses and removes nothing" '[[ ${rc} -ne 0 && -f "${ROOT}/usr/local/manageusers/manageusers" ]]'
+
+# The minimum itself and a current macOS: the preinstall goes ahead.
+for OS_VERSION in 14.0 26.2; do
+    new_root "current-${OS_VERSION}"
+    print "binary" > "${ROOT}/usr/local/manageusers/manageusers"
+    /bin/ln -s /usr/local/manageusers/manageusers "${ROOT}/usr/local/bin/manageusers"
+    run preinstall
+    check "macOS ${OS_VERSION}: preinstall exits 0" '[[ ${rc} -eq 0 ]]'
+    check "macOS ${OS_VERSION}: the old layout is removed" 'absent "${ROOT}/usr/local/manageusers" && absent "${ROOT}/usr/local/bin/manageusers"'
+done
+OS_VERSION=15.2
 
 # The postinstall writes the PATH entry and creates no link.
 new_root post

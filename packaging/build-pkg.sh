@@ -23,6 +23,9 @@ SIGN="${3:-}"
 IDENTIFIER="com.github.rodchristiansen.manageusers"
 HELPER_LABEL="com.github.manageusers.helper"
 APP_REL="Applications/Utilities/Managed Users Cleanup.app"
+# The app's deployment target. The distribution refuses an older macOS, and the
+# preinstall does the same before it removes anything.
+MINIMUM_MACOS="14.0"
 
 cd "$(dirname "$0")/.."
 REPO="$(pwd)"
@@ -86,11 +89,22 @@ fi
 pkgbuild --root "$ROOT" --component-plist "$WORK/component.plist" --identifier "$IDENTIFIER" \
     --version "$VERSION" --ownership recommended --scripts packaging/scripts --install-location / \
     "$WORK/component.pkg"
+# Build the distribution by hand so it can carry the minimum macOS: Installer
+# then refuses an older Mac before any script runs.
+productbuild --synthesize --package "$WORK/component.pkg" "$WORK/distribution.xml"
+/usr/bin/sed -i '' "s|</installer-gui-script>|    <volume-check><allowed-os-versions><os-version min=\"$MINIMUM_MACOS\"/></allowed-os-versions></volume-check>\\
+</installer-gui-script>|" "$WORK/distribution.xml"
+if ! grep -q "<os-version min=\"$MINIMUM_MACOS\"/>" "$WORK/distribution.xml"; then
+    echo "Could not set the minimum macOS in the distribution" >&2
+    exit 1
+fi
 if [[ -n "$SIGN" ]]; then
-    productbuild --package "$WORK/component.pkg" --identifier "$IDENTIFIER" --version "$VERSION" \
+    productbuild --distribution "$WORK/distribution.xml" --package-path "$WORK" \
+        --identifier "$IDENTIFIER" --version "$VERSION" \
         --sign "$SIGN" --timestamp "$OUT/ManageUsers-${VERSION}.pkg"
 else
-    productbuild --package "$WORK/component.pkg" --identifier "$IDENTIFIER" --version "$VERSION" \
+    productbuild --distribution "$WORK/distribution.xml" --package-path "$WORK" \
+        --identifier "$IDENTIFIER" --version "$VERSION" \
         "$OUT/ManageUsers-${VERSION}.pkg"
 fi
 echo "Built $OUT/ManageUsers-${VERSION}.pkg"
