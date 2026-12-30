@@ -11,7 +11,15 @@ SCRIPTS="${0:A:h:h}/scripts"
 APP_MACOS="/Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS"
 APP_EXECUTABLE="${APP_MACOS}/manageduserscleanup"
 WORK=$(/usr/bin/mktemp -d) || exit 1
-trap '/bin/rm -rf "${WORK}"' EXIT
+planted=()
+cleanup() {
+    local old_log
+    for old_log in "${planted[@]}"; do
+        [[ -L "${old_log}" ]] && /bin/rm -f "${old_log}"
+    done
+    /bin/rm -rf "${WORK}"
+}
+trap cleanup EXIT
 failures=0
 
 check() {
@@ -40,6 +48,21 @@ run() {
 }
 
 absent() { [[ ! -e "$1" && ! -L "$1" ]]; }
+
+# The scripts run as root, so they must not write in a folder other users can
+# write to: a link planted there would make root write somewhere else. Older
+# builds logged to these two names. Plant a link at each name that is free
+# before any script runs; the last checks show nothing was written through it.
+canary="${WORK}/canary"
+: > "${canary}"
+before=""
+for name in manageusers-preinstall.log manageusers-postinstall.log; do
+    old_log="/private/tmp/${name}"
+    if [[ ! -e "${old_log}" && ! -L "${old_log}" ]] && /bin/ln -s "${canary}" "${old_log}" 2>/dev/null; then
+        planted+=("${old_log}")
+    fi
+    before+="$(/usr/bin/stat -f '%N %z %m %Y' "${old_log}" 2>/dev/null)"$'\n'
+done
 
 # An upgrade from the layout the last builds left on macOS 14 and later: both
 # paths are symlinks to the app's executable.
@@ -145,6 +168,26 @@ check "postinstall: no symlink anywhere in the target" '[[ -z "$(/usr/bin/find "
 print "/somewhere/else" > "${ROOT}/etc/paths.d/manageusers"
 run postinstall
 check "postinstall: an edited paths.d entry is put back" '[[ "$(/bin/cat "${ROOT}/etc/paths.d/manageusers")" == "${APP_MACOS}" ]]'
+
+# Every path that logs, once more, before the planted links are checked.
+new_root logs
+print "plist" > "${ROOT}/Library/LaunchDaemons/com.github.manageusers.helper.plist"
+OS_VERSION=13.7.1
+run preinstall
+OS_VERSION=15.2
+run preinstall
+run postinstall
+/bin/rm -f "${ROOT}/Library/LaunchDaemons/com.github.manageusers.helper.plist"
+run postinstall
+after=""
+for name in manageusers-preinstall.log manageusers-postinstall.log; do
+    after+="$(/usr/bin/stat -f '%N %z %m %Y' "/private/tmp/${name}" 2>/dev/null)"$'\n'
+done
+check "logging: a link planted at an old /private/tmp log name is not followed" '[[ ! -s "${canary}" ]]'
+check "logging: nothing at the old /private/tmp log names is created or changed" '[[ "${before}" == "${after}" ]]'
+check "logging: neither script names a temporary folder" '! /usr/bin/grep -Eq "(^|[^[:alnum:]_])(/private)?/(var/)?tmp(/|\"|\$| )|TMPDIR" "${SCRIPTS}/preinstall" "${SCRIPTS}/postinstall"'
+missing_output=$(MANAGEUSERS_OS_VERSION=15.2 "${SCRIPTS}/postinstall" pkg "${WORK}" "${ROOT}" / 2>&1)
+check "logging: messages go to the script's own output" '[[ "${missing_output}" == *"ERROR: helper LaunchDaemon plist not found"* ]]'
 
 if (( failures > 0 )); then
     print -r -- "${failures} check(s) failed"

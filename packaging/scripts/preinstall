@@ -23,8 +23,9 @@ TARGET="${3%/}"
 MINIMUM_MACOS=14
 CURRENT="${MANAGEUSERS_OS_VERSION:-$(/usr/bin/sw_vers -productVersion)}"
 if [[ "${CURRENT%%.*}" != <-> ]] || (( ${CURRENT%%.*} < MINIMUM_MACOS )); then
-    echo "$(date '+%Y-%m-%d %H:%M:%S') - ERROR: Managed Users Cleanup needs macOS ${MINIMUM_MACOS} or later and this Mac runs macOS ${CURRENT:-unknown}; nothing was installed or removed" \
-        | /usr/bin/tee -a /private/tmp/manageusers-preinstall.log >&2
+    # Standard error only: Installer records it in /var/log/install.log, and a
+    # root script must not write a file where other users can plant a link.
+    echo "manageusers preinstall: ERROR: Managed Users Cleanup needs macOS ${MINIMUM_MACOS} or later and this Mac runs macOS ${CURRENT:-unknown}; nothing was installed or removed" >&2
     exit 1
 fi
 

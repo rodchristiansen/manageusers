@@ -6,9 +6,11 @@
 # helper only when the window connects to it, and the helper runs the tool only
 # when someone clicks Run in that window. Installing the package deletes nothing.
 
-LOG="/private/tmp/manageusers-postinstall.log"
+# Messages go to standard output only: Installer records a script's output in
+# /var/log/install.log. This script runs as root, so it never writes a file in
+# a folder other users can write to.
 log() {
-    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" | tee -a "${LOG}"
+    echo "manageusers postinstall: $1"
 }
 
 TARGET="${3%/}"
@@ -44,6 +46,8 @@ fi
 # file cannot leave the command off the PATH.
 if [[ "$(/bin/cat "${PATHS_FILE}" 2>/dev/null)" != "${PATHS_ENTRY}" ]]; then
     /bin/mkdir -p "${PATHS_FILE%/*}"
+    # Replace the entry rather than write through whatever is at that name.
+    /bin/rm -f "${PATHS_FILE}"
     print -r -- "${PATHS_ENTRY}" > "${PATHS_FILE}"
     /bin/chmod 644 "${PATHS_FILE}"
     log "Wrote ${PATHS_FILE}"
