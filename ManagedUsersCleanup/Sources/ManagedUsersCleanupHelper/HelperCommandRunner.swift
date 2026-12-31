@@ -163,7 +163,9 @@ final class HelperCommandRunner: NSObject, HelperXPCProtocol, @unchecked Sendabl
 
     /// The version of the app bundle the helper ships in.
     static let bundleVersion: String = {
-        let ownPath = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        // The running bundle's executable, not argv[0]: launchd and a shell
+        // that found the command on the PATH pass a bare name there.
+        guard let ownPath = Bundle.main.executableURL else { return "unknown" }
         let infoPlist = ownPath
             .deletingLastPathComponent()
             .deletingLastPathComponent()

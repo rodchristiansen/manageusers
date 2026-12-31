@@ -1,10 +1,11 @@
 # Managed Users Cleanup
 
 A Prefs / Run / Logs window for manageusers, installed as
-`/Applications/Utilities/Managed Users Cleanup.app`. It ships inside the one
-`manageusers` package, which also puts the tool in `/usr/local/manageusers/manageusers`,
-with a `/usr/local/bin/manageusers` symlink. Data and logs stay under `/Library/Managed Users`.
-The window and its helper need macOS 14 or later.
+`/Applications/Utilities/Managed Users Cleanup.app`. Its one executable,
+`Contents/MacOS/manageduserscleanup`, is the window, the privileged helper and the
+command line. The `manageusers` package installs the app and `/etc/paths.d/manageusers`,
+which puts that folder on the `PATH`; it installs nothing in `/usr/local` and no symlinks.
+Data and logs stay under `/Library/Managed Users`. The app needs macOS 14 or later.
 
 - **Prefs** edits `/Library/Preferences/com.github.manageusers.plist`: the deletion
   threshold and strategy, extra exclusions, and the admin protection
@@ -17,7 +18,7 @@ The window and its helper need macOS 14 or later.
   and changes nothing. *Live cleanup* runs a simulation first, shows the accounts
   in a confirmation sheet, asks for an administrator name and password, and
   deletes only the accounts confirmed there, each re-checked against the rules
-  by the tool (`manageusers delete --live --only …`). Both runs use the saved
+  by the same rules the command line uses (`manageduserscleanup delete --live --only …`). Both runs use the saved
   settings, never unsaved edits in Prefs, and a standard user can run only
   *Simulate*.
 - **Logs** lists the day logs under `/Library/Managed Users/logs`, newest first.
@@ -28,16 +29,14 @@ The package installs `com.github.manageusers.helper` as a system LaunchDaemon, o
 demand only: no RunAtLoad and no KeepAlive, so launchd starts it when the window
 connects and installing the package runs nothing. It
 accepts connections only from `com.github.manageusers.gui` signed by its own Team
-ID, runs `/usr/local/manageusers/manageusers` (never the PATH symlink) with fixed
+ID, runs the cleanup inside its own process, never a second program, with fixed
 arguments (never a command line from the caller, and account names only from a
 strict character set), refuses a live run unless it carries an administrator's authorization (decided
 from the mode, not from anything the window claims), writes only the five keys
 above and only with an
 authorization reference that already holds `system.privilege.admin` (the window
 obtains it from the administrator prompt at Save and destroys it afterwards; the
-helper itself never prompts), and refuses the tool when
-it, `/usr/local/manageusers` or any folder above is a link or writable by anyone
-but root.
+helper itself never prompts).
 An unsigned build therefore refuses every client.
 
 ## Build

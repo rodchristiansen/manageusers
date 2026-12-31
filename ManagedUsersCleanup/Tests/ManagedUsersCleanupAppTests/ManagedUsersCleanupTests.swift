@@ -17,7 +17,7 @@ import ManagedUsersCleanupXPC
     }
 
     @Test func consoleLevels() {
-        #expect(LineLevel.classify("ERROR: Refusing to run manageusers: /usr/local/manageusers/manageusers does not exist") == .error)
+        #expect(LineLevel.classify("ERROR: A live cleanup needs an administrator's authorization.") == .error)
         #expect(LineLevel.classify("WARN: Run stopped by user.") == .warning)
         #expect(LineLevel.classify("INFO: 2 accounts would be deleted.") == .info)
     }

@@ -280,6 +280,7 @@ public enum ManageUsersCLI {
 
 struct ManageUsers: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
+        commandName: "manageduserscleanup",
         abstract: "SharedDevice User Management Tool",
         discussion: """
         A comprehensive user management tool for shared macOS devices.

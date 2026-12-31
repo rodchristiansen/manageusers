@@ -1,14 +1,16 @@
 #!/bin/zsh --no-rcs
 # Registers the Managed Users Cleanup window and loads its privileged helper.
 #
-# This script never runs manageusers, and neither does anything it loads. The
+# This script never runs a cleanup, and neither does anything it loads. The
 # helper's LaunchDaemon has no RunAtLoad and no KeepAlive: launchd starts the
 # helper only when the window connects to it, and the helper runs the tool only
 # when someone clicks Run in that window. Installing the package deletes nothing.
 
-LOG="/private/tmp/manageusers-postinstall.log"
+# Messages go to standard output only: Installer records a script's output in
+# /var/log/install.log. This script runs as root, so it never writes a file in
+# a folder other users can write to.
 log() {
-    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" | tee -a "${LOG}"
+    echo "manageusers postinstall: $1"
 }
 
 TARGET="${3%/}"
@@ -19,12 +21,14 @@ DAEMON_PLIST="${TARGET}/Library/LaunchDaemons/${LABEL}.plist"
 # so drop the old receipt: a later removal of that package must not take the
 # app and helper with it.
 OLD_GUI_RECEIPT="com.github.manageusers.gui"
-# The window and helper are built for this macOS and later. The tool runs on
-# older systems, so the package installs there, but the helper is not loaded.
+# The app is built for this macOS and later. The distribution and the
+# preinstall refuse an older system, so this check is only a last guard.
 MINIMUM_MACOS=14
 APP_EXECUTABLE="${APP_PATH}/Contents/MacOS/manageduserscleanup"
-LEGACY_TOOL="${TARGET}/usr/local/manageusers/manageusers"
-PATH_TOOL="${TARGET}/usr/local/bin/manageusers"
+# The command is the app's own executable. Nothing links to it: this file puts
+# its folder on the PATH, and it always names the installed location.
+PATHS_FILE="${TARGET}/etc/paths.d/manageusers"
+PATHS_ENTRY="/Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS"
 
 log "=== manageusers postinstall started ==="
 
@@ -38,6 +42,17 @@ if [[ ! -f "${DAEMON_PLIST}" ]]; then
     exit 1
 fi
 
+# The payload carries the PATH entry; write it again so an edited or missing
+# file cannot leave the command off the PATH.
+if [[ "$(/bin/cat "${PATHS_FILE}" 2>/dev/null)" != "${PATHS_ENTRY}" ]]; then
+    /bin/mkdir -p "${PATHS_FILE%/*}"
+    # Replace the entry rather than write through whatever is at that name.
+    /bin/rm -f "${PATHS_FILE}"
+    print -r -- "${PATHS_ENTRY}" > "${PATHS_FILE}"
+    /bin/chmod 644 "${PATHS_FILE}"
+    log "Wrote ${PATHS_FILE}"
+fi
+
 if [[ "${TARGET:-/}" != "/" ]]; then
     log "Installed to ${TARGET}; the helper loads at that volume's next start-up"
     exit 0
@@ -47,29 +62,12 @@ fi
 
 CURRENT=$(/usr/bin/sw_vers -productVersion)
 if (( ${CURRENT%%.*} < MINIMUM_MACOS )); then
-    log "macOS ${CURRENT} is older than ${MINIMUM_MACOS}: the window and its helper are not supported here; helper not loaded"
+    log "macOS ${CURRENT} is older than ${MINIMUM_MACOS}: the app is not supported here; helper not loaded"
     exit 0
 fi
 
-# Keep the older-target CLI in the payload for unsupported systems. Here the
-# compatibility path points directly into the installed app instead.
 if [[ ! -x "${APP_EXECUTABLE}" ]]; then
     log "ERROR: app executable not found: ${APP_EXECUTABLE}"
-    exit 1
-fi
-link_cli() {
-    local destination="$1" stage
-    stage=$(/usr/bin/mktemp -d "${destination%/*}/.managedusers.XXXXXX") || return 1
-    if ! /bin/ln -s "${APP_EXECUTABLE}" "${stage}/manageusers" ||
-       ! /bin/mv -fh "${stage}/manageusers" "${destination}"; then
-        /bin/rm -f "${stage}/manageusers"
-        /bin/rmdir "${stage}"
-        return 1
-    fi
-    /bin/rmdir "${stage}"
-}
-if ! link_cli "${LEGACY_TOOL}" || ! link_cli "${PATH_TOOL}"; then
-    log "ERROR: could not update the compatibility links"
     exit 1
 fi
 

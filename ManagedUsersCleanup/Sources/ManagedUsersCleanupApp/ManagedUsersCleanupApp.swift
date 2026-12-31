@@ -16,10 +16,6 @@ import SwiftUI
 struct ManagedUsersCleanupEntry {
     @MainActor
     static func main() async {
-        if URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == "manageusers" {
-            await ManageUsersCLI.run()
-            return
-        }
         switch CommandLine.arguments.dropFirst().first {
         case nil:
             ManagedUsersCleanupApp.main()

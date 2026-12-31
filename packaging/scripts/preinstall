@@ -1,17 +1,69 @@
 #!/bin/zsh --no-rcs
-# The 2.x package installed the binary at /usr/local/bin/manageusers and a
-# symlink at /Library/Management/Scripts/ManageUsers.sh, the path of the legacy
-# bash script. The binary now lives in /usr/local/manageusers with a symlink in
-# /usr/local/bin. Clear the old file so the symlink can take its place, and
-# remove the old ManageUsers.sh only when it is that symlink, never the script.
+# Removes what older builds of this package left outside the app. The tool is
+# now only /Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/
+# manageduserscleanup, found on the PATH through /etc/paths.d/manageusers.
+#
+#   2.x  a binary at /usr/local/bin/manageusers and a symlink to it at
+#        /Library/Management/Scripts/ManageUsers.sh, the path of the legacy
+#        bash script.
+#   3.x  a binary at /usr/local/manageusers/manageusers with a symlink to it at
+#        /usr/local/bin/manageusers; on macOS 14 and later the postinstall
+#        replaced both with symlinks to the app's executable.
+#
+# A path is removed only when it is one of those: a symlink whose target is
+# one of this tool's own paths, or the binary an older build installed.
+# Anything else is left where it is, and so is everything else in
+# /Library/Management.
 TARGET="${3%/}"
-OLD_BIN="${TARGET}/usr/local/bin/manageusers"
-OLD_LINK="${TARGET}/Library/Management/Scripts/ManageUsers.sh"
 
-if [[ -f "${OLD_BIN}" && ! -L "${OLD_BIN}" ]]; then
-    /bin/rm -f "${OLD_BIN}"
+# The app needs this macOS or later. An older Mac is refused here, before
+# anything is removed, so it keeps the tool it already has. The distribution
+# refuses it too; this covers an install that skips that check.
+# MANAGEUSERS_OS_VERSION stands in for the system's version in the script tests.
+MINIMUM_MACOS=14
+CURRENT="${MANAGEUSERS_OS_VERSION:-$(/usr/bin/sw_vers -productVersion)}"
+if [[ "${CURRENT%%.*}" != <-> ]] || (( ${CURRENT%%.*} < MINIMUM_MACOS )); then
+    # Standard error only: Installer records it in /var/log/install.log, and a
+    # root script must not write a file where other users can plant a link.
+    echo "manageusers preinstall: ERROR: Managed Users Cleanup needs macOS ${MINIMUM_MACOS} or later and this Mac runs macOS ${CURRENT:-unknown}; nothing was installed or removed" >&2
+    exit 1
 fi
-if [[ -L "${OLD_LINK}" && "$(/usr/bin/readlink "${OLD_LINK}")" == "/usr/local/bin/manageusers" ]]; then
-    /bin/rm -f "${OLD_LINK}"
+
+APP_EXECUTABLE="/Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/manageduserscleanup"
+OLD_DIR="/usr/local/manageusers"
+OLD_TOOL="${OLD_DIR}/manageusers"
+OLD_BIN="/usr/local/bin/manageusers"
+OLD_SCRIPT_LINK="/Library/Management/Scripts/ManageUsers.sh"
+
+# True when the path is a symlink whose target is one of this tool's paths.
+is_own_link() {
+    [[ -L "$1" ]] || return 1
+    case "$(/usr/bin/readlink "$1")" in
+        "${APP_EXECUTABLE}"|"${OLD_TOOL}"|"${OLD_BIN}") return 0 ;;
+    esac
+    return 1
+}
+
+# True when the path is a plain file, as an older build's binary is.
+is_plain_file() {
+    [[ -f "$1" && ! -L "$1" ]]
+}
+
+# ManageUsers.sh: only our symlink, never the legacy script of the same name.
+if is_own_link "${TARGET}${OLD_SCRIPT_LINK}"; then
+    /bin/rm -f "${TARGET}${OLD_SCRIPT_LINK}"
+fi
+
+# /usr/local/bin/manageusers: the 2.x binary or a later symlink.
+if is_own_link "${TARGET}${OLD_BIN}" || is_plain_file "${TARGET}${OLD_BIN}"; then
+    /bin/rm -f "${TARGET}${OLD_BIN}"
+fi
+
+# /usr/local/manageusers: the tool, then the folder if nothing else is in it.
+if [[ -d "${TARGET}${OLD_DIR}" && ! -L "${TARGET}${OLD_DIR}" ]]; then
+    if is_own_link "${TARGET}${OLD_TOOL}" || is_plain_file "${TARGET}${OLD_TOOL}"; then
+        /bin/rm -f "${TARGET}${OLD_TOOL}"
+    fi
+    /bin/rmdir "${TARGET}${OLD_DIR}" 2>/dev/null
 fi
 exit 0

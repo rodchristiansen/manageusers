@@ -39,12 +39,27 @@ jobs:
           packaging/build-pkg.sh 2026.01.01.0000 pkgout
           files=$(pkgutil --payload-files pkgout/ManageUsers-2026.01.01.0000.pkg | grep -v '/\._')
           echo "$files"
-          echo "$files" | grep -qx './usr/local/manageusers/manageusers'
-          echo "$files" | grep -qx './usr/local/bin/manageusers'
+          # One app, one executable, no links: nothing in /usr/local.
+          if echo "$files" | grep -q '^\./usr'; then echo "The payload installs into /usr" >&2; exit 1; fi
+          echo "$files" | grep -qx './etc/paths.d/manageusers'
           app_executables=$(echo "$files" | grep '/Managed Users Cleanup.app/Contents/MacOS/')
           test "$app_executables" = './Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS/manageduserscleanup'
           echo "$files" | grep -qx './Library/LaunchDaemons/com.github.manageusers.helper.plist'
-          ! echo "$files" | grep -q 'Library/Management'
+          if echo "$files" | grep -q 'Library/Management'; then echo "The payload installs into /Library/Management" >&2; exit 1; fi
+          # The PATH entry is the app's MacOS folder, and no payload entry is a symlink.
+          pkgutil --expand-full pkgout/ManageUsers-2026.01.01.0000.pkg pkgout/expanded
+          payload=$(find pkgout/expanded -type d -name Payload | head -1)
+          test "$(cat "$payload/etc/paths.d/manageusers")" = '/Applications/Utilities/Managed Users Cleanup.app/Contents/MacOS'
+          test -z "$(find "$payload" -type l)"
+          # Installer refuses a macOS older than the app supports.
+          test "$(xmllint --xpath 'string(/installer-gui-script/volume-check/allowed-os-versions/os-version/@min)' pkgout/expanded/Distribution)" = '14.0'
+          grep -q 'Managed Users Cleanup.app/Contents/MacOS/manageduserscleanup' "$payload/Library/LaunchDaemons/com.github.manageusers.helper.plist"
+      - name: Check the package scripts
+        run: |
+          set -euo pipefail
+          zsh -n packaging/scripts/preinstall
+          zsh -n packaging/scripts/postinstall
+          packaging/tests/install-scripts.sh
 
   managed-users-cleanup:
     runs-on: xcode-27
