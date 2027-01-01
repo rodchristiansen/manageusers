@@ -46,6 +46,14 @@ chmod 644 "$ROOT/etc/paths.d/manageusers"
 make -C "$REPO/ManagedUsersCleanup" app VERSION="$VERSION"
 ditto "$REPO/ManagedUsersCleanup/build/pkg-root/$APP_REL" "$ROOT/$APP_REL"
 
+# The command reports the version of the build it is part of, read from the
+# app's Info.plist. Stop here if it says anything else.
+reported=$("$ROOT/$APP_REL/Contents/MacOS/manageduserscleanup" --version)
+if [[ "$reported" != "$VERSION" ]]; then
+    echo "manageduserscleanup --version says '$reported', expected '$VERSION'" >&2
+    exit 1
+fi
+
 # The system LaunchDaemon. The bundle's copy uses BundleProgram, which only
 # SMAppService understands; launchd needs ProgramArguments. No RunAtLoad and no
 # KeepAlive: launchd starts the helper only when the window connects to its

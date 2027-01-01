@@ -287,7 +287,7 @@ struct ManageUsers: AsyncParsableCommand {
         Handles user deletion, session tracking, and system maintenance
         with support for simulation, force modes, and remediation tasks.
         """,
-        version: "2.0.0",
+        version: BuildVersion.current,
         subcommands: [
             DeleteUsers.self,
             UserSessions.self,
